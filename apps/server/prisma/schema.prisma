@@ -1,0 +1,369 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  CANDIDATE
+  RECRUITER
+  ADMIN
+}
+
+enum AttributeType {
+  STRING
+  TEXT
+  IMAGE
+  NUMERIC
+  DATE
+  PERIOD
+  BOOLEAN
+  SELECT
+}
+
+enum CVStatus {
+  DRAFT
+  PUBLISHED
+  HIDDEN
+}
+
+enum PositionAccessType {
+  PUBLIC
+  RESTRICTED
+}
+
+enum AccessOperator {
+  EQUALS
+  NOT_EQUALS
+  GREATER_THAN
+  GREATER_THAN_OR_EQUAL
+  LESS_THAN
+  LESS_THAN_OR_EQUAL
+  CONTAINS
+  IN
+  CHECKED
+  NOT_CHECKED
+}
+
+model User {
+  id                 String               @id @default(uuid())
+  email              String               @unique
+  passwordHash       String?
+  displayName        String?
+  preferredLanguage  String               @default("en")
+  preferredTheme     String               @default("light")
+  isBlocked          Boolean              @default(false)
+  emailVerified      Boolean              @default(false)
+  emailVerifyToken   String?
+  emailVerifyExpires DateTime?
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  roles             UserRole[]
+  profile           Profile?
+  projects          Project[]
+  attributeValues   UserAttributeValue[]
+  cvs               CV[]
+  discussions       DiscussionPost[]
+  likes             CVLike[]
+  badges            UserBadge[]
+}
+
+model Role {
+  id    String   @id @default(uuid())
+  name  RoleName @unique
+  users UserRole[]
+}
+
+model UserRole {
+  id     String @id @default(uuid())
+  userId String
+  roleId String
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+}
+
+model Profile {
+  id        String   @id @default(uuid())
+  userId    String   @unique
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model AttributeCategory {
+  id          String      @id @default(uuid())
+  name        String      @unique
+  description String?
+  attributes  Attribute[]
+}
+
+model Attribute {
+  id          String        @id @default(uuid())
+  categoryId  String
+  name        String        @unique
+  description String?
+  type        AttributeType
+  isBuiltIn   Boolean       @default(false)
+  minLength   Int?
+  maxLength   Int?
+  regex       String?
+  minValue    Decimal?
+  maxValue    Decimal?
+  version     Int           @default(1)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  category    AttributeCategory      @relation(fields: [categoryId], references: [id])
+  options     AttributeOption[]
+  userValues  UserAttributeValue[]
+  positions   PositionAttribute[]
+  accessRules PositionAccessRule[]
+  cvValues    CVAttributeValue[]
+}
+
+model AttributeOption {
+  id          String @id @default(uuid())
+  attributeId String
+  label       String
+  value       String
+  sortOrder   Int    @default(0)
+
+  attribute Attribute @relation(fields: [attributeId], references: [id], onDelete: Cascade)
+
+  @@unique([attributeId, value])
+}
+
+model UserAttributeValue {
+  id          String @id @default(uuid())
+  userId      String
+  attributeId String
+
+  valueString   String?
+  valueText     String?
+  valueNumber   Decimal?
+  valueDate     DateTime?
+  valueDateEnd  DateTime?
+  valueBoolean  Boolean?
+  valueImageUrl String?
+
+  version   Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  attribute Attribute @relation(fields: [attributeId], references: [id])
+
+  @@unique([userId, attributeId])
+}
+
+model Project {
+  id          String    @id @default(uuid())
+  userId      String
+  name        String
+  startDate   DateTime?
+  endDate     DateTime?
+  description String?
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tags       ProjectTag[]
+  cvProjects CVProject[]
+}
+
+model Tag {
+  id        String               @id @default(uuid())
+  name      String               @unique
+  projects  ProjectTag[]
+  positions PositionProjectTag[]
+}
+
+model ProjectTag {
+  id        String @id @default(uuid())
+  projectId String
+  tagId     String
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, tagId])
+}
+
+model Position {
+  id               String             @id @default(uuid())
+  title            String
+  shortDescription String
+  company          String?
+  level            String?
+  accessType       PositionAccessType @default(PUBLIC)
+  maxProjects      Int                @default(3)
+  version          Int                @default(1)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  attributes  PositionAttribute[]
+  accessRules PositionAccessRule[]
+  projectTags PositionProjectTag[]
+  cvs         CV[]
+  discussions DiscussionPost[]
+}
+
+model PositionAttribute {
+  id          String  @id @default(uuid())
+  positionId  String
+  attributeId String
+  required    Boolean @default(true)
+  sortOrder   Int     @default(0)
+
+  position  Position  @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  attribute Attribute @relation(fields: [attributeId], references: [id])
+
+  @@unique([positionId, attributeId])
+}
+
+model PositionAccessRule {
+  id           String         @id @default(uuid())
+  positionId   String
+  attributeId  String
+  operator     AccessOperator
+  valueString  String?
+  valueNumber  Decimal?
+  valueBoolean Boolean?
+  valueDate    DateTime?
+
+  position  Position  @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  attribute Attribute @relation(fields: [attributeId], references: [id])
+}
+
+model PositionProjectTag {
+  id         String @id @default(uuid())
+  positionId String
+  tagId      String
+
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([positionId, tagId])
+}
+
+model CV {
+  id          String    @id @default(uuid())
+  candidateId String
+  positionId  String
+  status      CVStatus  @default(DRAFT)
+  version     Int       @default(1)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  publishedAt DateTime?
+
+  candidate User                @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  position  Position            @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  values    CVAttributeValue[]
+  projects  CVProject[]
+  likes     CVLike[]
+
+  @@unique([candidateId, positionId])
+}
+
+model CVAttributeValue {
+  id          String @id @default(uuid())
+  cvId        String
+  attributeId String
+
+  valueString   String?
+  valueText     String?
+  valueNumber   Decimal?
+  valueDate     DateTime?
+  valueDateEnd  DateTime?
+  valueBoolean  Boolean?
+  valueImageUrl String?
+
+  sourceProfileValueId String?
+  version              Int      @default(1)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  cv        CV        @relation(fields: [cvId], references: [id], onDelete: Cascade)
+  attribute Attribute @relation(fields: [attributeId], references: [id])
+
+  @@unique([cvId, attributeId])
+}
+
+model CVProject {
+  id        String @id @default(uuid())
+  cvId      String
+  projectId String
+  sortOrder Int    @default(0)
+
+  cv      CV      @relation(fields: [cvId], references: [id], onDelete: Cascade)
+  project Project @relation(fields: [projectId], references: [id])
+
+  @@unique([cvId, projectId])
+}
+
+model DiscussionPost {
+  id         String   @id @default(uuid())
+  positionId String
+  authorId   String
+  content    String
+  version    Int      @default(1)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  position Position @relation(fields: [positionId], references: [id], onDelete: Cascade)
+  author   User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+}
+
+model CVLike {
+  id          String   @id @default(uuid())
+  cvId        String
+  recruiterId String
+  createdAt   DateTime @default(now())
+
+  cv        CV   @relation(fields: [cvId], references: [id], onDelete: Cascade)
+  recruiter User @relation(fields: [recruiterId], references: [id], onDelete: Cascade)
+
+  @@unique([cvId, recruiterId])
+}
+
+model Badge {
+  id          String      @id @default(uuid())
+  code        String      @unique
+  name        String
+  description String
+  icon        String      @default("star")
+  threshold   Int
+  users       UserBadge[]
+}
+
+model UserBadge {
+  id       String   @id @default(uuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge Badge @relation(fields: [badgeId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, badgeId])
+}
+
+model AttributeUsage {
+  id          String   @id @default(uuid())
+  userId      String
+  attributeId String
+  usedAt      DateTime @default(now())
+
+  @@index([userId, usedAt])
+  @@index([attributeId])
+}
